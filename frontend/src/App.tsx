@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Alert, Box, CircularProgress, IconButton, Snackbar, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, IconButton, Snackbar, Stack, Typography } from '@mui/material'
 import SchoolIcon from '@mui/icons-material/School'
 import SettingsIcon from '@mui/icons-material/Settings'
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents'
-import { api } from './api'
-import type { Attempt, JournalEntry, NewAttempt, NewJournalEntry, Settings } from './types'
+import { api, backupStale, lastBackup, type ImportSummary } from './api'
+import type { Attempt, JournalEntry, NewAttempt, NewJournalEntry, NewPlan, Plan, Settings } from './types'
 import { C, GRAD } from './theme'
 import { computeBadges, type Badge } from './badges'
+import { downloadFile, todayStr } from './utils'
+import { tomorrowStr } from './planner'
 import BottomNav, { type Tab } from './components/BottomNav'
 import LogDialog from './components/LogDialog'
 import JournalDialog from './components/JournalDialog'
+import PlanDialog, { type PlanInitial } from './components/PlanDialog'
 import Home from './pages/Home'
 import Performance from './pages/Performance'
 import History from './pages/History'
-import Journal from './pages/Journal'
+import Journal, { type JournalView } from './pages/Journal'
 import SettingsPage from './pages/SettingsPage'
 
 const SEEN_KEY = 'jamb_seen_badges'
@@ -35,28 +38,43 @@ function writeSeen(ids: string[]) {
   }
 }
 
+function readAll() {
+  return Promise.all([api.attempts(), api.settings(), api.checkins(), api.journal(), api.plans()])
+}
+
+const sortPlans = (xs: Plan[]) =>
+  [...xs].sort((a, b) => a.planned_on.localeCompare(b.planned_on) || a.id - b.id)
+
 export default function App() {
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [checkins, setCheckins] = useState<string[]>([])
   const [journal, setJournal] = useState<JournalEntry[]>([])
+  const [plans, setPlans] = useState<Plan[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('home')
   const [logOpen, setLogOpen] = useState(false)
   const [journalOpen, setJournalOpen] = useState(false)
   const [journalFor, setJournalFor] = useState<number | null>(null)
+  const [journalView, setJournalView] = useState<JournalView>('entries')
+  const [planOpen, setPlanOpen] = useState(false)
+  const [planInitial, setPlanInitial] = useState<PlanInitial | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [backupAt, setBackupAt] = useState<string | null>(lastBackup())
+  const [bannerHidden, setBannerHidden] = useState(false)
+  const [dataVersion, setDataVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([api.attempts(), api.settings(), api.checkins(), api.journal()])
-      .then(([a, s, c, j]) => {
+    readAll()
+      .then(([a, s, c, j, p]) => {
         if (cancelled) return
         setAttempts(a)
         setSettings(s)
         setCheckins(c)
         setJournal(j)
+        setPlans(p)
         // first run: record what is already earned so only new unlocks pop up
         if (readSeen() === null) {
           writeSeen(
@@ -67,7 +85,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        if (!cancelled) setError('Cannot reach the backend. Is the API running on port 5001?')
+        if (!cancelled) setError('Could not read your saved data from this browser.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -89,6 +107,7 @@ export default function App() {
     }
   }
 
+  // ----- attempts -----
   async function addAttempt(body: NewAttempt) {
     await api.addAttempt(body)
     const next = await api.attempts()
@@ -103,6 +122,7 @@ export default function App() {
     setJournal(await api.journal())
   }
 
+  // ----- settings, check-in -----
   async function saveSettings(s: Settings) {
     setSettings(await api.saveSettings(s))
   }
@@ -113,6 +133,7 @@ export default function App() {
     if (settings) announce(computeBadges(attempts, next, journal, settings))
   }
 
+  // ----- journal -----
   function openJournal(attemptId: number | null) {
     setJournalFor(attemptId)
     setJournalOpen(true)
@@ -135,6 +156,59 @@ export default function App() {
     await api.deleteJournal(id)
     setJournal((prev) => prev.filter((e) => e.id !== id))
   }
+
+  // ----- revision plans -----
+  function openPlan(initial: PlanInitial | null) {
+    setPlanInitial(initial)
+    setPlanOpen(true)
+  }
+
+  async function addPlan(body: NewPlan) {
+    const plan = await api.addPlan(body)
+    setPlans((prev) => sortPlans([...prev, plan]))
+  }
+
+  async function togglePlan(id: number, status: 'planned' | 'done') {
+    const updated = await api.updatePlan(id, { status })
+    setPlans((prev) => prev.map((p) => (p.id === id ? updated : p)))
+  }
+
+  async function removePlan(id: number) {
+    if (!window.confirm('Delete this revision session?')) return
+    await api.deletePlan(id)
+    setPlans((prev) => prev.filter((p) => p.id !== id))
+  }
+
+  function openPlanner() {
+    setJournalView('planner')
+    setTab('journal')
+  }
+
+  // ----- backup and restore -----
+  function exportBackup() {
+    const data = api.exportData()
+    downloadFile(`jamb-tracker-backup-${todayStr()}.json`, JSON.stringify(data, null, 2), 'application/json')
+    setBackupAt(lastBackup())
+  }
+
+  async function importData(raw: unknown): Promise<ImportSummary> {
+    const summary = await api.importData(raw)
+    const [a, s, c, j, p] = await readAll()
+    setAttempts(a)
+    setSettings(s)
+    setCheckins(c)
+    setJournal(j)
+    setPlans(p)
+    writeSeen(
+      computeBadges(a, c, j, s)
+        .filter((b) => b.unlocked)
+        .map((b) => b.id),
+    )
+    setDataVersion((v) => v + 1)
+    return summary
+  }
+
+  const showBackupBanner = settings !== null && attempts.length > 0 && backupStale(backupAt) && !bannerHidden
 
   return (
     <>
@@ -182,6 +256,34 @@ export default function App() {
           </Alert>
         )}
 
+        {showBackupBanner && (
+          <Alert
+            severity="info"
+            sx={{
+              mb: 2.5,
+              borderRadius: '16px',
+              bgcolor: C.cardHi,
+              color: C.text,
+              border: `1px solid ${C.border}`,
+              '& .MuiAlert-icon': { color: C.cyan },
+            }}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setTab('settings')
+                  setBannerHidden(true)
+                }}
+                sx={{ color: C.cyan, fontWeight: 700 }}
+              >
+                Back up
+              </Button>
+            }
+          >
+            Your records live only in this browser. Download a backup so you never lose them.
+          </Alert>
+        )}
+
         {settings && (
           <>
             {tab === 'home' && (
@@ -189,9 +291,13 @@ export default function App() {
                 attempts={attempts}
                 settings={settings}
                 checkins={checkins}
+                plans={plans}
                 badges={badges}
                 onCheckIn={handleCheckIn}
                 onLog={() => setLogOpen(true)}
+                onPlan={() => openPlan(null)}
+                onTogglePlan={togglePlan}
+                onOpenPlanner={openPlanner}
                 goTo={setTab}
               />
             )}
@@ -202,6 +308,7 @@ export default function App() {
                 settings={settings}
                 checkins={checkins}
                 journal={journal}
+                plans={plans}
                 onDelete={removeAttempt}
                 onJournal={(id) => openJournal(id)}
               />
@@ -211,13 +318,28 @@ export default function App() {
                 entries={journal}
                 attempts={attempts}
                 settings={settings}
+                plans={plans}
+                view={journalView}
+                onView={setJournalView}
                 onAdd={openJournal}
                 onToggle={toggleJournal}
                 onDelete={removeJournal}
+                onSchedule={(e) => openPlan({ subject: e.subject, topic: e.topic, date: tomorrowStr() })}
+                onAddPlan={() => openPlan(null)}
+                onTogglePlan={togglePlan}
+                onDeletePlan={removePlan}
               />
             )}
             {tab === 'settings' && (
-              <SettingsPage settings={settings} attempts={attempts} checkins={checkins} onSave={saveSettings} />
+              <SettingsPage
+                key={dataVersion}
+                settings={settings}
+                attempts={attempts}
+                backupAt={backupAt}
+                onSave={saveSettings}
+                onExport={exportBackup}
+                onImport={importData}
+              />
             )}
           </>
         )}
@@ -235,6 +357,13 @@ export default function App() {
             initialAttemptId={journalFor}
             onClose={() => setJournalOpen(false)}
             onSubmit={addJournal}
+          />
+          <PlanDialog
+            open={planOpen}
+            settings={settings}
+            initial={planInitial}
+            onClose={() => setPlanOpen(false)}
+            onSubmit={addPlan}
           />
         </>
       )}

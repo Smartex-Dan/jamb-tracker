@@ -5,7 +5,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import FlagIcon from '@mui/icons-material/Flag'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import EventBusyIcon from '@mui/icons-material/EventBusy'
-import type { Attempt, JournalEntry, Settings } from '../types'
+import type { Attempt, JournalEntry, Plan, Settings } from '../types'
 import { C } from '../theme'
 import { fmtDate, prettyDate, todayStr } from '../utils'
 import { GlowCard } from './ui'
@@ -14,6 +14,7 @@ interface Props {
   attempts: Attempt[]
   checkins: string[]
   journal: JournalEntry[]
+  plans: Plan[]
   settings: Settings
 }
 
@@ -41,7 +42,7 @@ function Tile({ label, value, color }: { label: string; value: number; color: st
   )
 }
 
-export default function CbtCalendar({ attempts, checkins, journal, settings }: Props) {
+export default function CbtCalendar({ attempts, checkins, journal, plans, settings }: Props) {
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth())
@@ -55,6 +56,9 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
 
   const journalByDay = new Map<string, JournalEntry[]>()
   journal.forEach((j) => journalByDay.set(j.created_on, [...(journalByDay.get(j.created_on) ?? []), j]))
+
+  const plansByDay = new Map<string, Plan[]>()
+  plans.forEach((p) => plansByDay.set(p.planned_on, [...(plansByDay.get(p.planned_on) ?? []), p]))
 
   const activity = [...checkins, ...attempts.map((a) => a.taken_on)].sort()
   const first = activity.length ? activity[0] : null
@@ -92,9 +96,9 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
 
   const selAttempts = selected ? (byDay.get(selected) ?? []) : []
   const selJournal = selected ? (journalByDay.get(selected) ?? []) : []
+  const selPlans = selected ? (plansByDay.get(selected) ?? []) : []
   const selChecked = selected ? checkSet.has(selected) : false
   const selMissed = selected ? isMissed(selected) : false
-  const selFuture = selected ? selected > today : false
 
   return (
     <Stack spacing={2.5}>
@@ -135,6 +139,7 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
             const hasCbt = byDay.has(d)
             const checked = checkSet.has(d)
             const missed = isMissed(d)
+            const hasPlan = plansByDay.has(d)
             const future = d > today
             const isToday = d === today
             const isSel = d === selected
@@ -169,7 +174,7 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
                   position: 'relative',
                   bgcolor: bg,
                   border,
-                  opacity: future ? 0.45 : 1,
+                  opacity: future && !hasPlan ? 0.45 : 1,
                   fontFamily: 'inherit',
                 }}
               >
@@ -177,6 +182,7 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
                 <Stack direction="row" sx={{ gap: 0.4, height: 6 }}>
                   {hasCbt && <Dot color={C.cyan} />}
                   {checked && <Dot color={C.lime} />}
+                  {hasPlan && <Dot color={C.amber} />}
                   {missed && <Dot color={C.danger} />}
                 </Stack>
                 {isExam && (
@@ -195,6 +201,10 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
           <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
             <Dot color={C.lime} size={8} />
             <Typography sx={{ fontSize: 12 }}>Checked in</Typography>
+          </Stack>
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+            <Dot color={C.amber} size={8} />
+            <Typography sx={{ fontSize: 12 }}>Revision</Typography>
           </Stack>
           <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
             <Dot color={C.danger} size={8} />
@@ -252,9 +262,9 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
             )}
           </Stack>
 
-          {selAttempts.length === 0 && selJournal.length === 0 && (
+          {selAttempts.length === 0 && selJournal.length === 0 && selPlans.length === 0 && (
             <Typography sx={{ color: C.muted }}>
-              {selFuture ? 'Nothing planned for this day.' : 'Nothing logged on this day.'}
+              {selected > today ? 'Nothing planned for this day.' : 'Nothing logged on this day.'}
             </Typography>
           )}
 
@@ -284,6 +294,22 @@ export default function CbtCalendar({ attempts, checkins, journal, settings }: P
                 </Box>
               )
             })}
+
+            {selPlans.length > 0 && (
+              <Box>
+                <Typography
+                  sx={{ fontSize: 11, fontWeight: 800, color: C.amber, textTransform: 'uppercase', mb: 0.5 }}
+                >
+                  Revision
+                </Typography>
+                {selPlans.map((p) => (
+                  <Typography key={p.id} sx={{ fontSize: 14 }}>
+                    {p.status === 'done' ? '✓ ' : ''}
+                    {p.subject} • {p.topic}
+                  </Typography>
+                ))}
+              </Box>
+            )}
 
             {selJournal.length > 0 && (
               <Box>

@@ -15,7 +15,7 @@ import HistoryIcon from '@mui/icons-material/History'
 import AutoStoriesIcon from '@mui/icons-material/AutoStories'
 import ViewListIcon from '@mui/icons-material/ViewList'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
-import type { Attempt, JournalEntry, Settings } from '../types'
+import type { Attempt, JournalEntry, Plan, Settings } from '../types'
 import { C } from '../theme'
 import { prettyDate, subjectColor } from '../utils'
 import { EmptyState, GlowCard } from '../components/ui'
@@ -26,13 +26,14 @@ interface Props {
   settings: Settings
   checkins: string[]
   journal: JournalEntry[]
+  plans: Plan[]
   onDelete: (id: number) => void
   onJournal: (attemptId: number) => void
 }
 
 type View = 'list' | 'calendar'
 
-export default function History({ attempts, settings, checkins, journal, onDelete, onJournal }: Props) {
+export default function History({ attempts, settings, checkins, journal, plans, onDelete, onJournal }: Props) {
   const [view, setView] = useState<View>('list')
 
   const allSubjects = Array.from(new Set([...settings.subjects, ...attempts.flatMap((a) => Object.keys(a.scores))]))
@@ -76,7 +77,7 @@ export default function History({ attempts, settings, checkins, journal, onDelet
       </Stack>
 
       {view === 'calendar' && (
-        <CbtCalendar attempts={attempts} checkins={checkins} journal={journal} settings={settings} />
+        <CbtCalendar attempts={attempts} checkins={checkins} journal={journal} plans={plans} settings={settings} />
       )}
 
       {view === 'list' && attempts.length === 0 && (

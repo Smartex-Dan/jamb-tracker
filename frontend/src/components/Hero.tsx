@@ -21,7 +21,8 @@ export default function Hero({ attempts, settings }: Props) {
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 2 }}>
         <Box>
           <Typography sx={{ fontSize: { xs: 24, sm: 30 }, fontWeight: 800, lineHeight: 1.15 }}>
-            {greeting()}, {settings.name || 'there'}
+            {greeting()}
+            {settings.name ? `, ${settings.name}` : ''}
           </Typography>
           <Typography sx={{ color: C.muted }}>Your JAMB journey continues.</Typography>
         </Box>

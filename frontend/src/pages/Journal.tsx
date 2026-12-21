@@ -1,34 +1,72 @@
 import { useState } from 'react'
-import { Box, Button, Chip, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material'
+import {
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  LinearProgress,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import AutoStoriesIcon from '@mui/icons-material/AutoStories'
+import EventNoteIcon from '@mui/icons-material/EventNote'
+import EventIcon from '@mui/icons-material/Event'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import ReplayIcon from '@mui/icons-material/Replay'
 import RepeatIcon from '@mui/icons-material/Repeat'
-import type { Attempt, JournalEntry, Settings } from '../types'
+import type { Attempt, JournalEntry, Plan, Settings } from '../types'
 import { C } from '../theme'
 import { prettyDate, subjectColor } from '../utils'
 import { EmptyState, GlowCard, SectionTitle } from '../components/ui'
+import Planner from '../components/Planner'
+
+export type JournalView = 'entries' | 'planner'
 
 interface Props {
   entries: JournalEntry[]
   attempts: Attempt[]
   settings: Settings
+  plans: Plan[]
+  view: JournalView
+  onView: (v: JournalView) => void
   onAdd: (attemptId: number | null) => void
   onToggle: (id: number, status: 'open' | 'revised') => void
   onDelete: (id: number) => void
+  onSchedule: (entry: JournalEntry) => void
+  onAddPlan: () => void
+  onTogglePlan: (id: number, status: 'planned' | 'done') => void
+  onDeletePlan: (id: number) => void
 }
 
 type StatusFilter = 'open' | 'revised' | 'all'
 
-export default function Journal({ entries, attempts, settings, onAdd, onToggle, onDelete }: Props) {
+export default function Journal({
+  entries,
+  attempts,
+  settings,
+  plans,
+  view,
+  onView,
+  onAdd,
+  onToggle,
+  onDelete,
+  onSchedule,
+  onAddPlan,
+  onTogglePlan,
+  onDeletePlan,
+}: Props) {
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open')
 
   const open = entries.filter((e) => e.status === 'open').length
   const revised = entries.length - open
   const pct = entries.length ? Math.round((revised / entries.length) * 100) : 0
+  const openPlans = plans.filter((p) => p.status === 'planned').length
 
   const allSubjects = Array.from(new Set([...settings.subjects, ...entries.map((e) => e.subject)]))
   const usedSubjects = Array.from(new Set(entries.map((e) => e.subject)))
@@ -69,20 +107,64 @@ export default function Journal({ entries, attempts, settings, onAdd, onToggle, 
 
   return (
     <Stack spacing={2.5}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="h5">Mistake Journal</Typography>
-        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => onAdd(null)}>
-          New entry
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Typography variant="h5">{view === 'entries' ? 'Mistake Journal' : 'Revision Planner'}</Typography>
+        <Button
+          variant="contained"
+          size="small"
+          startIcon={<AddIcon />}
+          onClick={view === 'entries' ? () => onAdd(null) : onAddPlan}
+        >
+          {view === 'entries' ? 'New entry' : 'Plan session'}
         </Button>
       </Stack>
 
-      {entries.length === 0 ? (
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={view}
+        onChange={(_, v: JournalView | null) => {
+          if (v) onView(v)
+        }}
+        sx={{
+          alignSelf: 'flex-start',
+          '& .MuiToggleButton-root': {
+            color: C.muted,
+            borderColor: C.border,
+            px: 1.5,
+            gap: 0.75,
+            textTransform: 'none',
+            fontWeight: 700,
+          },
+          '& .Mui-selected': {
+            color: `${C.cyan} !important`,
+            backgroundColor: 'rgba(34,211,238,0.12) !important',
+          },
+        }}
+      >
+        <ToggleButton value="entries">
+          <AutoStoriesIcon fontSize="small" />
+          Entries
+        </ToggleButton>
+        <ToggleButton value="planner">
+          <EventNoteIcon fontSize="small" />
+          {`Planner${openPlans ? ` (${openPlans})` : ''}`}
+        </ToggleButton>
+      </ToggleButtonGroup>
+
+      {view === 'planner' && (
+        <Planner plans={plans} settings={settings} onToggle={onTogglePlan} onDelete={onDeletePlan} />
+      )}
+
+      {view === 'entries' && entries.length === 0 && (
         <EmptyState
           icon={<AutoStoriesIcon />}
           title="Your journal is empty"
           text="After a CBT, note the topic that tripped you up and what you'll do about it."
         />
-      ) : (
+      )}
+
+      {view === 'entries' && entries.length > 0 && (
         <>
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
             <GlowCard glow={C.amber}>
@@ -231,15 +313,27 @@ export default function Journal({ entries, attempts, settings, onAdd, onToggle, 
                 </Box>
 
                 <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={done ? <ReplayIcon /> : <CheckCircleIcon />}
-                    onClick={() => onToggle(e.id, done ? 'open' : 'revised')}
-                    sx={{ color: done ? C.muted : C.lime, borderColor: done ? C.border : 'rgba(163,230,53,0.5)' }}
-                  >
-                    {done ? 'Reopen' : 'Mark revised'}
-                  </Button>
+                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={done ? <ReplayIcon /> : <CheckCircleIcon />}
+                      onClick={() => onToggle(e.id, done ? 'open' : 'revised')}
+                      sx={{ color: done ? C.muted : C.lime, borderColor: done ? C.border : 'rgba(163,230,53,0.5)' }}
+                    >
+                      {done ? 'Reopen' : 'Mark revised'}
+                    </Button>
+                    {!done && (
+                      <Button
+                        size="small"
+                        startIcon={<EventIcon />}
+                        onClick={() => onSchedule(e)}
+                        sx={{ color: C.cyan }}
+                      >
+                        Schedule revision
+                      </Button>
+                    )}
+                  </Stack>
                   <Tooltip title="Delete">
                     <IconButton size="small" onClick={() => onDelete(e.id)} sx={{ color: C.danger }}>
                       <DeleteOutlineIcon fontSize="small" />
