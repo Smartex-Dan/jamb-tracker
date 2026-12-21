@@ -4,11 +4,14 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createBackup } from './backup.js'
 
-const PORT = 5001
+const PORT = Number(process.env.PORT) || 5001
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 // ---------- database ----------
-const db = new DatabaseSync(path.join(import.meta.dirname, '..', 'tracker.db'))
+const DB_PATH =
+  process.env.DB_PATH || path.join(import.meta.dirname, '..', 'tracker.db')
+
+const db = new DatabaseSync(DB_PATH)
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS attempts (
@@ -409,7 +412,7 @@ app.delete('/api/plans/:id', (req: Request, res: Response) => {
   res.json({ ok: true })
 })
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`JAMB tracker API running on http://127.0.0.1:${PORT}`)
-  backup.schedule() // sync once on startup
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`JAMB tracker API running on port ${PORT}`)
+  backup.schedule()
 })
